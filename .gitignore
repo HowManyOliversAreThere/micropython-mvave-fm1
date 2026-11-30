@@ -13,3 +13,4 @@ ref/FM-1-RE/
 ref/felucca-bsp/
 ref/fm1-gm/
 ref/vibe-fm-sdk/
+*.egg-info/

@@ -1,2 +1,0 @@
-[mpremote.serial_url_handlers]
-midi = mpremote_midi
