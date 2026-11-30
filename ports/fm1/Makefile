@@ -19,9 +19,11 @@ FM1 := $(FM1_OPEN)
 # (quoted includes resolve next to the source file, so an include-path
 # overlay would not take effect).
 export FM1_USER_BYTES := $(shell expr 536576 - $(FM1_SAMPLE_GIVE))
-ifneq ($(FM1_SAMPLE_GIVE),0)
+# FM1_FS_BYTES comes out of the sample bank too, but stays in the partition:
+# it is the filesystem at the partition's end (fm1_flash.c).
+ifneq ($(FM1_SAMPLE_GIVE)$(FM1_FS_BYTES),00)
 FM1_SHADOW := $(abspath $(BUILD))/fm1
-SAMPLE_BYTES := $(shell expr 466944 - $(FM1_SAMPLE_GIVE))
+SAMPLE_BYTES := $(shell expr 466944 - $(FM1_SAMPLE_GIVE) - $(FM1_FS_BYTES))
 $(shell mkdir -p $(FM1_SHADOW)/app && cp -R $(FM1_OPEN)/app/. $(FM1_SHADOW)/app/ && ln -sfn $(FM1_OPEN)/sdk $(FM1_SHADOW)/sdk)
 $(shell sed -i -e 's/GROOVE_SAMPLE_BYTES = 466944,/GROOVE_SAMPLE_BYTES = $(SAMPLE_BYTES),/' $(FM1_SHADOW)/app/instrument.h)
 FM1 := $(FM1_SHADOW)
@@ -44,7 +46,15 @@ QSTR_DEFS = qstrdefsport.h
 MICROPY_ROM_TEXT_COMPRESSION ?= $(FM1_REPL)
 FROZEN_MANIFEST ?=
 
+ifneq ($(FM1_FS_BYTES),0)
+ifneq ($(FM1_REPL),1)
+$(error FM1_FS_BYTES needs FM1_REPL=1)
+endif
+MICROPY_VFS_LFS2 = 1
+endif
+
 include $(TOP)/py/py.mk
+include $(TOP)/extmod/extmod.mk
 
 INC += -I. -Iinclude -I$(BOARD_DIR) -I$(TOP) -I$(BUILD)
 
@@ -54,11 +64,12 @@ CFLAGS += $(filter-out -O2,$(SDK_CFLAGS)) $(INC) -std=gnu99 -Oz -DNDEBUG \
 	-Wno-unknown-pragmas -Wno-missing-braces -Wno-unused-variable
 CFLAGS += $(CFLAGS_EXTRA)
 
-CFLAGS += -DMICROPY_ENABLE_COMPILER=$(FM1_REPL)
+CFLAGS += -DMICROPY_ENABLE_COMPILER=$(FM1_REPL) -DFM1_FS_BYTES=$(FM1_FS_BYTES)
 
 SRC_C = \
 	main.c \
 	fm1_bridge.c \
+	fm1_flash.c \
 	panel.c \
 	text.c \
 	modules/modfm1.c \
@@ -66,11 +77,12 @@ SRC_C = \
 	shared/runtime/interrupt_char.c \
 	shared/runtime/stdout_helpers.c \
 
-SRC_QSTR += main.c modules/modfm1.c
+SRC_QSTR += main.c modules/modfm1.c fm1_flash.c
 
 ifeq ($(FM1_REPL),1)
 CFLAGS += -DMICROPY_USE_INTERNAL_PRINTF=1
-SRC_C += shared/readline/readline.c shared/runtime/pyexec.c shared/libc/printf.c
+# (extmod.mk adds shared/libc/printf.c)
+SRC_C += shared/readline/readline.c shared/runtime/pyexec.c
 SRC_QSTR += shared/readline/readline.c shared/runtime/pyexec.c
 endif
 

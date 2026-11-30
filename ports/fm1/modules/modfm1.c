@@ -326,6 +326,9 @@ static const mp_rom_map_elem_t fm1_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&fm1_stats_obj) },
     { MP_ROM_QSTR(MP_QSTR_millis), MP_ROM_PTR(&fm1_millis_obj) },
     { MP_ROM_QSTR(MP_QSTR_ble), MP_ROM_PTR(&fm1_ble_obj) },
+    #if FM1_FS_BYTES
+    { MP_ROM_QSTR(MP_QSTR_Flash), MP_ROM_PTR(&fm1_flash_type) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_WIDTH), MP_ROM_INT(FM1_SCREEN_WIDTH) },
     { MP_ROM_QSTR(MP_QSTR_HEIGHT), MP_ROM_INT(FM1_SCREEN_HEIGHT) },
     { MP_ROM_QSTR(MP_QSTR_DIN), MP_ROM_INT(FM1_MIDI_DIN) },

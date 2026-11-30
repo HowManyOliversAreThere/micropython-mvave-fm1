@@ -26,3 +26,8 @@ FM1_REPL ?= 0
 # 0 keeps M-VAVE's layout. Anything else moves the user partition, so
 # projects and samples must be backed up before installing and restored after.
 FM1_SAMPLE_GIVE ?= 0
+
+# Bytes (multiple of 4096) at the end of the user partition for a littlefs
+# filesystem mounted at /, taken from the sample bank. Needs FM1_REPL=1. The
+# filesystem keeps its physical address when FM1_SAMPLE_GIVE changes.
+FM1_FS_BYTES ?= 0

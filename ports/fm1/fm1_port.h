@@ -45,4 +45,8 @@ void fm1_panel_controls(struct fm1_controls *out);
 // ---- Tiny text renderer (5x7) used by the C panel and fm1.text() ------------
 void fm1_text(unsigned x, unsigned y, const char *s, size_t n, uint16_t fg, uint16_t bg, unsigned scale);
 
+// fm1_flash.c: the filesystem's block device (FM1_FS_BYTES > 0)
+extern const struct _mp_obj_type_t fm1_flash_type;
+void fm1_fs_mount(void);
+
 #endif

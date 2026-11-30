@@ -46,8 +46,9 @@ every hard-coded offset lives in app units this port compiles.
 | Stock FM1 Open V14 (Linux toolchain) | 453,576 | 453,921 | 345 |
 | Default: bytecode loader, stock layout | 453,704 | 453,921 | 217 |
 | `FM1_REPL=1`, stock layout | 479,336 | 453,921 | −25,415 |
-| `FM1_REPL=1 FM1_SAMPLE_GIVE=65536` | 479,272 | 519,457 | 40,185 |
-| … plus MicroPython core features (`enumerate`, `min`/`max`, `set`, `%`, `struct`…) | 496,008 | 519,457 | 23,449 |
+| `FM1_REPL=1 FM1_SAMPLE_GIVE=65536` | 480,168 | 519,457 | 39,289 |
+| `FM1_REPL=1 FM1_SAMPLE_GIVE=65536 FM1_FS_BYTES=65536` (filesystem, `os`, `io`, `time`) | 507,432 | 519,457 | 12,025 |
+| … plus MicroPython core features (`enumerate`, `min`/`max`, `set`, `%`, `struct`…), measured before the filesystem | 496,008 | 519,457 | 23,449 |
 
 `FM1_REPL=1` gives the on-device compiler and REPL, exception messages, and the
 `gc`, `sys` and `micropython` modules. The default bytecode-loader build has
@@ -68,6 +69,26 @@ Ways to make room, measured on the REPL build:
 All five cuts together still leave the REPL build 2,439 bytes over, so the REPL
 needs `FM1_SAMPLE_GIVE`. Bluetooth audio can't be cut: the engine references it
 internally.
+
+## Filesystem
+
+`FM1_FS_BYTES=N` (REPL build only) puts a littlefs filesystem of N bytes at
+the end of the user partition, mounted at `/`: `open()`, `os`, imports from
+it, and `boot.py` / `main.py` at start-up. The first boot formats it. It comes
+out of the sample bank on top of `FM1_SAMPLE_GIVE`, and the app units' own
+data (projects, samples, DX7 library, tuning) ends before it.
+
+The partition ends at the same physical address whatever `FM1_SAMPLE_GIVE`
+is, so the filesystem keeps its place when the app slot changes size, while
+projects and samples move as before. Changing `FM1_FS_BYTES` itself moves its
+start, so the filesystem would be formatted again.
+
+The filesystem code costs about 28 KB, so the 12 KB left in the 64 KiB-larger
+app slot can't hold a useful filesystem on its own; the filesystem's space
+comes from the sample bank. With 64 KiB each, 128 KiB of the 456 KiB sample
+bank goes (about 5.5 of its 19.5 seconds).
+
+`fm1.Flash()` is the block device, for remounting or `os.VfsLfs2.mkfs`.
 
 ## Python API
 
@@ -103,6 +124,7 @@ git clone https://github.com/m-vave/fm1_open ../../ref/fm1_open
 ../../tools/dock make            # -> build-FM1/firmware.elf, size report, vendor checks
 ../../tools/dock make package    # -> build-FM1/firmware.fwsc
 ../../tools/dock make FM1_REPL=1 FM1_SAMPLE_GIVE=65536 BUILD=build-FM1-repl64 package
+../../tools/dock make FM1_REPL=1 FM1_SAMPLE_GIVE=65536 FM1_FS_BYTES=65536 BUILD=build-FM1-fs package
 ```
 
 `tools/fm1_package.py` is a port of M-VAVE's `sdk/Package.cs`.
@@ -127,6 +149,7 @@ make -C ../../micropython/mpy-cross
 ../../.venv/bin/python ../../tools/fm1.py repl               # REPL in this terminal (Ctrl-] quits)
 ../../.venv/bin/pip install -e ../../micropython/tools/mpremote -e ../../tools/mpremote-midi
 ../../.venv/bin/mpremote connect midi://FM1 repl          # REPL build: mpremote straight over MIDI
+../../.venv/bin/mpremote connect midi://FM1 cp app.py :main.py   # with a filesystem
 ../../.venv/bin/python ../../tools/fm1.py run script.py      # bytecode-loader build: compile + run
 ```
 
@@ -189,10 +212,12 @@ docker build -t fm1-emu -f ../../tools/emu/Dockerfile ../../tools/emu   # once
 ../../tools/emu_test.py build-FM1-repl64/firmware.fwsc   # REPL: banner, 1+1, modules,
                                                         # exceptions, gc, Ctrl-C out of a busy loop
 ../../tools/emu_test.py build-FM1/firmware.fwsc          # bytecode loader: a script from mpy-cross
+../../tools/emu_test.py --fs build-FM1-fs/firmware.fwsc   # also: format, files, imports, main.py,
+                                                        # soft reset, raw REPL and raw paste
 ../../tools/emu_test.py --stock ../../stock/build/verify/csharp.fwsc   # the control: boots and draws
 ```
 
-All three pass. A key press also plays the DX7 voice in both builds, and the
+All of these pass. A key press also plays the DX7 voice in both builds, and the
 status screen draws. The emulator found one real difference from the stock
 firmware: M-VAVE's libc `longjmp` ends with a special-register pop that stock
 code never reaches, but MicroPython uses on every exception. The port now uses

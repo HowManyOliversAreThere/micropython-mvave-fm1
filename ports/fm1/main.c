@@ -142,6 +142,13 @@ static void python_main(void) {
         gc_init(gc_heap, gc_heap + sizeof(gc_heap));
         mp_init();
         #if MICROPY_ENABLE_COMPILER
+        #if FM1_FS_BYTES
+        fm1_fs_mount();
+        pyexec_file_if_exists("boot.py");
+        if (pyexec_mode_kind == PYEXEC_MODE_FRIENDLY_REPL) {
+            pyexec_file_if_exists("main.py");
+        }
+        #endif
         for (;;) {
             if (pyexec_mode_kind == PYEXEC_MODE_RAW_REPL) {
                 if (pyexec_raw_repl() != 0) {
@@ -217,6 +224,7 @@ void gc_collect(void) {
     gc_collect_end();
 }
 
+#if !MICROPY_VFS
 mp_lexer_t *mp_lexer_new_from_file(qstr filename) {
     mp_raise_OSError(MP_ENOENT);
 }
@@ -224,6 +232,7 @@ mp_lexer_t *mp_lexer_new_from_file(qstr filename) {
 mp_import_stat_t mp_import_stat(const char *path) {
     return MP_IMPORT_STAT_NO_EXIST;
 }
+#endif
 
 void nlr_jump_fail(void *val) {
     (void)val;

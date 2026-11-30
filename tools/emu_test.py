@@ -40,6 +40,27 @@ REPL = [
     (7500, b'fm1.millis() > 7000\r', 'True'),
 ]
 
+# A REPL build with a filesystem (FM1_FS_BYTES): made on first boot, files,
+# imports, survives a soft reset, runs main.py; then mpremote's raw REPL and
+# raw-paste handshakes.
+FS = [
+    (8000, b'import os, time; os.listdir()\r', '[]'),
+    (8500, b"with open('hello.py', 'w') as f: f.write('def hi(): return 42\\n')\r\r", '>>> '),
+    (9000, b"with open('main.py', 'w') as f: f.write('print(\\'main ran\\')\\n')\r\r", '>>> '),
+    (9500, b'import hello; hello.hi()\r', '42'),
+    (10000, b'sorted(os.listdir()), os.statvfs("/")[0]\r', "(['hello.py', 'main.py'], 4096)"),
+    (10500, b'time.ticks_ms() > 0\r', 'True'),
+    (11000, b'\x04', 'soft reboot'),
+    (11000, b'', 'main ran'),
+    (12000, b"open('hello.py').read()\r", 'return 42'),
+    # mpremote: raw REPL, a command, raw paste, back to the friendly REPL
+    (12500, b'\r\x01', 'raw REPL; CTRL-B to exit\r\n>'),
+    (13000, b'print(6 * 7)\x04', 'OK42\r\n\x04\x04>'),
+    (13500, b'\x05A\x01', 'R\x01\x80\x00\x01'),
+    (13700, b"print('pasted')\x04", 'pasted'),
+    (14500, b'\x02', '>>> '),
+]
+
 LOADED = b'''print(1 + 1)
 import synth
 print(synth.view()[8])
@@ -92,6 +113,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('package')
     ap.add_argument('--stock', action='store_true', help='only boot and draw (the stock control)')
+    ap.add_argument('--fs', action='store_true', help='REPL build with a filesystem (FM1_FS_BYTES)')
     ap.add_argument('-v', '--verbose', action='store_true')
     a = ap.parse_args()
     if a.stock:
@@ -105,9 +127,10 @@ def main():
     log, received, work = run(a.package, frames_at(BOOT_MS, b'\r'), BOOT_MS + 500)
     banner = b''.join(d for _, d in received)
     if b'>>>' in banner:
-        sends = [s for t, data, _ in REPL for s in frames_at(t, data)]
-        expected = [e for _, _, e in REPL if e]
-        shot = REPL[-1][0] + 1000
+        steps = REPL + (FS if a.fs else [])
+        sends = [s for t, data, _ in steps for s in frames_at(t, data)]
+        expected = [e for _, _, e in steps if e]
+        shot = steps[-1][0] + 1000
         print('REPL build:', banner.split(b'\r\n')[0].decode(errors='replace'))
     else:
         with tempfile.TemporaryDirectory() as tmp:
@@ -125,10 +148,10 @@ def main():
         shot = t + 1500
         print(f'bytecode-loader build: {len(mpy)}-byte .mpy')
     log, received, work = run(a.package, sends, shot)
-    text = b''.join(d for _, d in received).decode('utf-8', 'replace')
+    text = b''.join(d for _, d in received).decode('latin-1')
     if a.verbose:
         print(text)
-    ok = check(text.replace('\x01', ''), expected)
+    ok = check(text if a.fs or '>>>' in text else text.replace('\x01', ''), expected)
     print(f"{'PASSED' if ok else 'FAILED'} ({work})")
     return 0 if ok else 1
 

@@ -9,6 +9,22 @@
 
 #include "mpconfigboard.h"
 
+// Filesystem (FM1_FS_BYTES > 0, REPL build only): littlefs on the end of the
+// user partition, mounted at / (fm1_flash.c), with open(), os and imports
+// from it.
+#ifndef FM1_FS_BYTES
+#define FM1_FS_BYTES (0)
+#endif
+#if FM1_FS_BYTES
+#define MICROPY_VFS                         (1)
+#define MICROPY_READER_VFS                  (1)
+#define MICROPY_ENABLE_EXTERNAL_IMPORT      (1)
+#define MICROPY_PY_OS                       (1)
+#define MICROPY_PY_IO                       (1)
+#define MICROPY_ENABLE_FINALISER            (1)
+#define MICROPY_PY_BUILTINS_BYTEARRAY       (1)
+#endif
+
 #ifndef MICROPY_CONFIG_ROM_LEVEL
 #define MICROPY_CONFIG_ROM_LEVEL            (MICROPY_CONFIG_ROM_LEVEL_MINIMUM)
 #endif
@@ -71,8 +87,8 @@
 #endif
 
 // Python modules
-// gc, sys and micropython come with the REPL build; the bytecode-only build
-// leaves them out to fit flash (~1.3 KB). time is always included.
+// gc, sys, micropython and time come with the REPL build; the bytecode-only
+// build leaves them out to fit flash.
 #ifndef MICROPY_PY_BUILTINS_HELP
 #define MICROPY_PY_BUILTINS_HELP            (0)
 #endif
@@ -83,7 +99,7 @@
 #define MICROPY_PY_GC                       (MICROPY_ENABLE_COMPILER)
 #endif
 #ifndef MICROPY_PY_TIME
-#define MICROPY_PY_TIME                     (1)
+#define MICROPY_PY_TIME                     (MICROPY_ENABLE_COMPILER)
 #endif
 #ifndef MICROPY_PY_TIME_TIME_TIME_NS
 #define MICROPY_PY_TIME_TIME_TIME_NS        (0)
