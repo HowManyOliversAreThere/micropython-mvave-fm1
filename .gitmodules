@@ -1,0 +1,12 @@
+[submodule "micropython"]
+	path = micropython
+	url = https://github.com/micropython/micropython.git
+[submodule "ref/fm1_open"]
+	path = ref/fm1_open
+	url = https://github.com/m-vave/fm1_open.git
+[submodule "ref/m-bootloader"]
+	path = ref/m-bootloader
+	url = https://github.com/jvitkauskas/m-bootloader
+[submodule "ref/fm1-emu"]
+	path = ref/fm1-emu
+	url = https://github.com/joakimeriksson/fm1-emu

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run one JieLi pi32v2 tool (clang, ld, nm, objcopy, ...) in the container.
+tool="$1"; shift
+exec "$(dirname "$0")/dock" "/jieli/pi32v2/bin/$tool" "$@"

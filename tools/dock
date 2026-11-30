@@ -1,0 +1,14 @@
+#!/bin/sh
+# Run any command in the linux/amd64 build container with the JieLi
+# toolchain mounted at /jieli and on PATH. Project root is mounted at the
+# same path so absolute paths and the current directory both work.
+#   tools/dock make -C ports/fm1
+set -e
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TC="${JIELI_TOOLCHAIN:-$HOME/.jieli/toolchain}"
+TC="$(cd "$TC" && pwd -P)"
+exec docker run --rm -i --platform linux/amd64 --ulimit nofile=8192:8192 \
+  -v "$TC:/jieli:ro" -v "$ROOT:$ROOT" -w "$PWD" \
+  -e PATH=/jieli/pi32v2/bin:/usr/local/bin:/usr/bin:/bin \
+  -e JIELI_BIN=/jieli/pi32v2/bin -e FM1_USER_BYTES \
+  "${FM1_IMAGE:-fm1-build}" "$@"
