@@ -1,4 +1,4 @@
-// Control-task bridge and the SysEx REPL transport.
+// Control-task calls and MicroPython stdin/stdout over MIDI SysEx.
 #include <string.h>
 
 #include "py/mphal.h"

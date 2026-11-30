@@ -17,17 +17,26 @@ FM1_STOCK_UNITS = \
 	app/samples.c \
 	app/transfer.c
 
-# 1: include MicroPython's compiler and the interactive REPL (~20 KB more than
-# the bytecode loader), with error messages and the gc/sys/micropython
-# modules. 0: bytecode loader only.
-FM1_REPL ?= 0
+# Build options. The defaults are the build to test on a device: the REPL,
+# with 64 KiB of sample storage given to the app slot and a 64 KiB
+# filesystem (128 KiB of the 456 KiB sample bank in all). FM1_REPL=0 alone
+# gives the bytecode-loader build in M-VAVE's own flash layout.
 
-# Bytes of sample storage (multiple of 4096) given back to the app slot.
-# 0 keeps M-VAVE's layout. Anything else moves the user partition, so
-# projects and samples must be backed up before installing and restored after.
+# 1: MicroPython's compiler and the interactive REPL (mpremote works), with
+# error messages and the gc/sys/micropython/time modules. 0: bytecode loader
+# only (tools/fm1.py run), which fits M-VAVE's layout unchanged.
+FM1_REPL ?= 1
+
+ifeq ($(FM1_REPL),1)
+# Bytes of sample storage (multiple of 4096) given to the app slot. Anything
+# but 0 moves the projects, samples, DX7 library and tuning in flash: back
+# them up before installing and restore them after.
+FM1_SAMPLE_GIVE ?= 65536
+# Bytes (multiple of 4096) for a littlefs filesystem at the end of the user
+# partition, mounted at /, also taken from the sample bank. Its place in
+# flash doesn't depend on FM1_SAMPLE_GIVE.
+FM1_FS_BYTES ?= 65536
+else
 FM1_SAMPLE_GIVE ?= 0
-
-# Bytes (multiple of 4096) at the end of the user partition for a littlefs
-# filesystem mounted at /, taken from the sample bank. Needs FM1_REPL=1. The
-# filesystem keeps its physical address when FM1_SAMPLE_GIVE changes.
 FM1_FS_BYTES ?= 0
+endif

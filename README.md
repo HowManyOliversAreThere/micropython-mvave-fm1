@@ -1,29 +1,130 @@
 # MicroPython for the M-VAVE FM-1
 
-A MicroPython port for the M-VAVE FM-1 synth (JieLi AC791N, pi32v2 CPU). It
-keeps the stock instrument (M-VAVE's FM1 Open engine and app units) and adds
-MicroPython on top, with `fm1` and `synth` modules and a REPL over MIDI SysEx.
+## What this is
 
-**Status:** it builds, fits the flash, passes M-VAVE's image checks and
-m-bootloader's start-up checks, and boots in the fm1-emu emulator. It has not
-been run on a real FM-1 yet.
+- A MicroPython firmware for the M-VAVE FM-1 synth (JieLi AC791N, pi32v2 CPU).
+- The FM-1 keeps working as an instrument. M-VAVE's FM1 Open engine and app
+  code are linked unchanged, and the keys play the selected track, as on stock.
+- On top of that: MicroPython with a REPL over USB MIDI, `fm1` (hardware) and
+  `synth` (instrument) modules, and a 64 KiB filesystem.
+- From a computer, standard `mpremote` talks to it over MIDI, with the
+  `mpremote-midi` package in this repository.
+
+## Things to know
+
+- **It has never run on a real FM-1.** It builds, passes M-VAVE's image
+  checks and m-bootloader's start-up checks, and passes every test in the
+  [fm1-emu](https://github.com/joakimeriksson/fm1-emu) emulator. The first
+  hardware test is next.
+- **Installing it moves your projects, samples, DX7 library and tuning in
+  flash.** Back up the whole flash first; going back to stock means restoring
+  that backup.
+- **128 KiB of the 456 KiB sample storage is gone:** 64 KiB for MicroPython's
+  code and 64 KiB for the filesystem. About 14 of the 19.5 seconds remain.
+- **The stock screen UI is gone.** In its place is a status screen, and the
+  keys, OCT-/OCT+, PLAY, track select and the master knob still work. Menus
+  and editing are done from Python.
+- **The REPL is over USB MIDI (SysEx), not a serial port.** The FM-1's
+  firmware library keeps USB serial to itself.
+- **No floats or big integers** (`1/2` raises `TypeError`; use `//`).
+
+## Decisions made
+
+| Decision | Why |
+|---|---|
+| Build on M-VAVE's FM1 Open SDK and keep its app code | The FM-1 stays a working synth; only the stock UI (`screen.c`) is replaced. |
+| MicroPython runs as a coroutine inside the SDK's control task | The SDK's RTOS is private, so MicroPython can't have its own task. It switches stacks (`ctx.S`) and yields at least every 4 ms. |
+| Give 64 KiB of sample storage to code | The REPL and compiler don't fit in M-VAVE's layout (26 KB over). |
+| A 64 KiB littlefs filesystem at the end of the user partition | MicroPython users expect one. Its flash address doesn't move if the code grows. |
+| The REPL over MIDI SysEx (`F0 7D 'M' 'P' … F7`) | The only host channel the SDK exposes. |
+| `mpremote` over MIDI via a pyserial plugin | A small, generic hook in mpremote (on our micropython fork) plus a separate `mpremote-midi` package, so mpremote gains no new dependencies. Not proposed upstream until it has run on hardware. |
+| Our own `setjmp`/`longjmp` | M-VAVE's `longjmp` restores special registers the emulator can't run, and that MicroPython doesn't need. |
+| Install with M-Flasher, with m-bootloader installed first | M-Flasher installs a package without touching the boot area, and m-bootloader refuses to start damaged firmware and gives a recovery menu. |
+| MIT licence | See [Licence](#licence). |
+
+## Testing on a real FM-1
+
+Read all of this before starting. If anything fails, stop, and report what
+you saw before trying anything else. The community's advice, which applies
+here too, is in
+[fm1-custom-fw-hub](https://github.com/fabiomorena/fm1-custom-fw-hub). Never
+erase flash or write addresses by hand.
+
+**You need:** a charged FM-1, a good USB data cable, a computer that won't
+sleep, [M-Flasher](https://github.com/jvitkauskas/m-flasher), and the
+firmware package `firmware.fwsc` (from whoever built it, or build it: see
+[ports/fm1/README.md](ports/fm1/README.md#building)).
+
+1. **Back up.** Put the FM-1 in download mode and back up the whole flash
+   with M-Flasher. Do it twice and check that the two files are identical.
+   Keep them safe: they are the way back.
+2. **Install [m-bootloader](https://github.com/jvitkauskas/m-bootloader)**
+   with M-Flasher, if it isn't installed already. Afterwards, holding REC at
+   power-on gives download mode, and holding PLAY gives its recovery menu.
+3. **Install `firmware.fwsc`** with M-Flasher's *Install firmware* (download
+   mode: hold REC at power-on). Don't unplug or interrupt it.
+4. **First start.** The screen should show `MICROPYTHON`, the track, the sound
+   source, the octave and the tempo. The keys should play notes.
+5. **Connect from the computer:**
+
+   ```bash
+   python3 -m venv .venv
+   .venv/bin/pip install -e micropython/tools/mpremote -e tools/mpremote-midi
+   .venv/bin/mpremote connect list               # serial ports only; MIDI isn't listed
+   .venv/bin/python -c "import mido; print(mido.get_input_names())"   # find the FM-1's MIDI name
+   .venv/bin/mpremote connect "midi://FM1" repl  # use part of that name
+   ```
+
+   The first boot prints `MPY: making the filesystem (64 KiB)`. If you
+   connect after that, press Enter to get `>>>`.
+6. **Try it:**
+
+   ```python
+   >>> import synth, fm1, os
+   >>> synth.note(60); synth.note(60, 0)       # a note on the current track
+   >>> synth.play(); synth.stop()
+   >>> os.listdir()
+   ```
+
+   ```bash
+   .venv/bin/mpremote connect "midi://FM1" cp somefile.py :
+   .venv/bin/mpremote connect "midi://FM1" exec "print(sum(range(100)))"
+   ```
+
+7. **Report back** (see [What to report](#what-to-report)).
+
+**If it won't start:** m-bootloader opens its recovery menu by itself for
+damaged firmware. If the firmware starts but hangs, hold REC at power-on for
+download mode, and restore your backup with M-Flasher. If the unit doesn't
+show up on USB at all, stop and ask: that needs the hardware recovery route
+(RP2040 / FM-1 Unbricker).
+
+### What to report
+
+- Did the install complete? Any M-Flasher warnings?
+- Does it start, and does the status screen look right?
+- Do the keys play straight away, without lag or stuck notes?
+- Does audio glitch while Python runs a loop (`while True: pass`, then Ctrl-C)?
+- Does mpremote connect? How long does `mpremote cp` of a 10 KB file take?
+- Do files survive a power cycle?
+- Do the DIN MIDI and Bluetooth MIDI still work as on stock?
+- Anything printed in the REPL that looks like an error, especially
+  `MPY: fatal` or `no filesystem`.
+
+## Repository
 
 | Path | What |
 |---|---|
-| [ports/fm1/](ports/fm1/README.md) | the port: board definition, C modules, build, packaging, install notes |
-| [tools/](tools/) | build container (`dock`), host REPL tool (`fm1.py`), package checks |
-| [stock/](stock/) | rebuilds M-VAVE's stock FM1 Open firmware with the same toolchain, as a baseline |
-| `micropython/` | MicroPython (submodule) |
-| `ref/fm1_open/` | M-VAVE's FM1 Open SDK and app units (submodule) |
-| `ref/m-bootloader/` | m-bootloader, whose checks `tools/mboot_check` runs (submodule) |
-| `ref/fm1-emu/` | the FM-1 emulator used for testing builds (submodule) |
+| [ports/fm1/](ports/fm1/README.md) | the port: details, building, flash layout, Python API, checks |
+| [tools/mpremote-midi/](tools/mpremote-midi/README.md) | `midi://` for mpremote |
+| `tools/` | build container (`dock`), package checks, emulator tests, `fm1.py` for the bytecode-only build |
+| `stock/` | rebuilds M-VAVE's stock firmware with the same toolchain, as a baseline |
+| `micropython/` | MicroPython (submodule: our fork, branch `mpremote-url-handlers`) |
+| `ref/fm1_open/`, `ref/m-bootloader/`, `ref/fm1-emu/` | M-VAVE's SDK, m-bootloader and fm1-emu (submodules) |
 
 ```bash
-git clone --recurse-submodules https://github.com/howmanyoliversarethere/micropython-mvave-fm1
+git clone --recurse-submodules https://github.com/HowManyOliversAreThere/micropython-mvave-fm1
 ```
-
-Then follow [ports/fm1/README.md](ports/fm1/README.md). **Read its install
-section before flashing anything.**
 
 ## Licence
 
@@ -31,8 +132,8 @@ This repository's own code is [MIT](LICENSE), except
 `ports/fm1/text.c`, whose glyph tables come from M-VAVE's FM1 Open and stay
 GPL-3.0-only with M-VAVE's SDK linking exception.
 
-A **built firmware** (`.fwsc`) links M-VAVE's FM1 Open app units (GPL-3.0-only
+A **built firmware** (`.fwsc`) links M-VAVE's FM1 Open app code (GPL-3.0-only
 with the linking exception) and the binary FM1 SDK, so it is distributed under
-GPL-3.0 as a whole: ship `ref/fm1_open/LICENSE.md` and `THIRD_PARTY.md` with
+GPL-3.0 as a whole. Ship `ref/fm1_open/LICENSE.md` and `THIRD_PARTY.md` with
 it, and point to this repository at the matching commit as its source. The SDK
 engine may only be redistributed as firmware for M-VAVE FM-1 devices.

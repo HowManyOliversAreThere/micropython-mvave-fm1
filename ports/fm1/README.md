@@ -1,94 +1,92 @@
-# MicroPython for the M-VAVE FM-1
+# FM-1 port: reference
 
-A MicroPython port for the FM-1 (JieLi AC791N / WL82, pi32v2 CPU, 1 MiB flash),
-built on M-VAVE's official [FM1 Open](https://github.com/m-vave/fm1_open) SDK.
-
-**Status:** the firmware builds, fits the flash, passes M-VAVE's own post-link
-image checks and m-bootloader's start-up checks, is packaged, and boots and
-runs its REPL in the fm1-emu emulator. **It has not been run on hardware yet.**
+The overview, the decisions and the device-testing steps are in the
+[top-level README](../../README.md). This page has the details.
 
 ## How it fits together
 
 ```
 libfm1_engine.a (M-VAVE, binary)   boot, RTOS, audio engine (DX7/303/808/PSG/pluck/sampler),
                                    sequencer, FX, USB/BLE/DIN MIDI, USB + Bluetooth audio
-official app units (unchanged)     MIDI router, projects, samples, DX7 library + factory bank,
+M-VAVE app code (unchanged)        MIDI router, projects, samples, DX7 library + factory bank,
                                    factory songs, workbench transfers, board/panel drivers
 this port                          replaces the stock UI (app/screen.c):
-  panel.c       C panel: keys play the selected track, OCT-/OCT+, PLAY, track select, master pot,
-                status screen
-  main.c, ctx.S MicroPython as a coroutine inside the SDK control task
-  fm1_bridge.c  REPL byte stream over MIDI SysEx (F0 7D 'M' 'P' ... F7)
-  modules/      `fm1` (hardware) and `synth` (instrument) Python modules
+  panel.c        C panel: keys play the selected track, OCT-/OCT+, PLAY, track select,
+                 master knob, status screen
+  main.c, ctx.S  MicroPython as a coroutine in the SDK control task; setjmp/longjmp
+  fm1_stdio.c    MicroPython's stdin/stdout over MIDI SysEx (F0 7D 'M' 'P' ... F7)
+  fm1_flash.c    the filesystem's block device (fm1.Flash) and mounting it
+  modules/       `fm1` (hardware) and `synth` (instrument) Python modules
 ```
 
-The SDK only exports its `fm1_*`/`groove_*` APIs; the RTOS is private. So MicroPython
-can't have its own task. It runs on a separate 8 KiB stack and switches with the
-control task through `fm1_ctx_switch` in `ctx.S`. It yields:
+The SDK exports only its `fm1_*` and `groove_*` functions; its RTOS is
+private, so MicroPython can't have a task of its own. It runs on its own
+8 KiB stack and switches with the SDK's control task (`fm1_ctx_switch` in
+`ctx.S`), yielding:
 
-- while waiting for input or sleeping
+- while it waits for input or sleeps
 - when its output buffer is full
 - after every 4 ms of bytecode (`FM1_MP_SLICE_MS`)
 
-Because Python runs on the control task, it can call "control task only" SDK
-functions directly.
+Because Python runs in the control task, it can call the SDK's "control task
+only" functions directly.
+
+## Build options
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FM1_REPL` | `1` | `1`: compiler, REPL (mpremote works), error messages, `gc`, `sys`, `micropython`, `time`. `0`: bytecode loader only (`tools/fm1.py run`). |
+| `FM1_SAMPLE_GIVE` | `65536` (`0` if `FM1_REPL=0`) | Bytes of sample storage given to the app slot (multiple of 4096). Anything but 0 moves projects, samples, DX7 library and tuning in flash. |
+| `FM1_FS_BYTES` | `65536` (`0` if `FM1_REPL=0`) | Bytes for the littlefs filesystem, also from the sample bank (multiple of 4096). Needs `FM1_REPL=1`. |
+| `FM1_CUT` | empty | Stock features to leave out, see below. |
+| `BUILD` | `build-FM1` | Output directory. |
 
 ## Flash space
 
-In M-VAVE's layout the app slot is 453,921 bytes; the stock firmware leaves 345
-of them free. The rest of the 1 MiB flash is the settings/Bluetooth area and the
-524 KiB user partition (projects, samples, DX7 library). Its size is a build
-setting: the SDK checks the packaged `USER` record against `fm1_layout`, and
-every hard-coded offset lives in app units this port compiles.
+The 1 MiB flash holds the boot area, the app slot, the settings and Bluetooth
+areas, and the 524 KiB user partition (projects, samples, DX7 library,
+tuning). In M-VAVE's layout the app slot is 453,921 bytes. The partition's
+size is a build setting: the SDK checks the package's `USER` record against
+its layout, and every hard-coded offset is in app code that this port
+compiles.
 
 | Build | App image | Slot | Free |
 |---|---|---|---|
-| Stock FM1 Open V14 (Linux toolchain) | 453,576 | 453,921 | 345 |
-| Default: bytecode loader, stock layout | 453,704 | 453,921 | 217 |
-| `FM1_REPL=1`, stock layout | 479,336 | 453,921 | −25,415 |
-| `FM1_REPL=1 FM1_SAMPLE_GIVE=65536` | 480,168 | 519,457 | 39,289 |
-| `FM1_REPL=1 FM1_SAMPLE_GIVE=65536 FM1_FS_BYTES=65536` (filesystem, `os`, `io`, `time`) | 507,432 | 519,457 | 12,025 |
-| … plus MicroPython core features (`enumerate`, `min`/`max`, `set`, `%`, `struct`…), measured before the filesystem | 496,008 | 519,457 | 23,449 |
+| Stock FM1 Open V14 (same toolchain) | 453,576 | 453,921 | 345 |
+| **Default:** REPL, 64 KiB given, 64 KiB filesystem | 507,432 | 519,457 | 12,025 |
+| REPL, 64 KiB given, no filesystem | 480,168 | 519,457 | 39,289 |
+| REPL in M-VAVE's layout (no filesystem) | 480,168 | 453,921 | −26,247 |
+| `FM1_REPL=0`: bytecode loader in M-VAVE's layout | 453,736 | 453,921 | 185 |
 
-`FM1_REPL=1` gives the on-device compiler and REPL, exception messages, and the
-`gc`, `sys` and `micropython` modules. The default bytecode-loader build has
-none of these; scripts are compiled on the host (`tools/fm1.py run`).
+Other ways to make room, measured on the REPL build:
 
-Ways to make room, measured on the REPL build:
-
-| Option | Saves | Cost |
+| Option | Saves (bytes) | Cost |
 |---|---|---|
-| `FM1_SAMPLE_GIVE=N` | N | N bytes of sample storage (64 KiB ≈ 2.9 s of the 19.55 s); moves the user partition, so back up projects/samples/voices before installing and restore after |
-| `FM1_CUT=factory_voices` | 10,528 | ROM copy of the 128 DX7 factory voices. Write them into the DX7 library once and every program plays as stock |
+| `FM1_CUT=factory_voices` | 10,528 | the ROM copy of the 128 DX7 factory voices; write them into the DX7 library first and every program plays as stock |
 | `FM1_CUT=transfer` | 6,368 | M-VAVE workbench backup/restore, sample upload and DX7 SysEx import (firmware updates still work) |
 | `FM1_CUT=factory_songs` | 3,872 | the 16 factory demo songs |
-| `FM1_CUT=status_screen` | 1,376 | C status screen and `fm1.text()` |
+| `FM1_CUT=status_screen` | 1,376 | the C status screen and `fm1.text()` |
 | `FM1_CUT=no_autocomplete` | 608 | Tab completion in the REPL |
-| short calls for the core (on with `FM1_REPL=1`) | 3,328 | none |
 
-All five cuts together still leave the REPL build 2,439 bytes over, so the REPL
-needs `FM1_SAMPLE_GIVE`. Bluetooth audio can't be cut: the engine references it
-internally.
+All five cuts together still leave the REPL 2,439 bytes over in M-VAVE's
+layout. Bluetooth audio can't be cut: the engine needs it. Raising
+MicroPython's feature level (`enumerate`, `min`/`max`, `set`, `%`, `struct`
+and more) costs about 16.5 KB.
 
 ## Filesystem
 
-`FM1_FS_BYTES=N` (REPL build only) puts a littlefs filesystem of N bytes at
-the end of the user partition, mounted at `/`: `open()`, `os`, imports from
-it, and `boot.py` / `main.py` at start-up. The first boot formats it. It comes
-out of the sample bank on top of `FM1_SAMPLE_GIVE`, and the app units' own
-data (projects, samples, DX7 library, tuning) ends before it.
+littlefs, mounted at `/`, in the last `FM1_FS_BYTES` of the user partition.
 
-The partition ends at the same physical address whatever `FM1_SAMPLE_GIVE`
-is, so the filesystem keeps its place when the app slot changes size, while
-projects and samples move as before. Changing `FM1_FS_BYTES` itself moves its
-start, so the filesystem would be formatted again.
-
-The filesystem code costs about 28 KB, so the 12 KB left in the 64 KiB-larger
-app slot can't hold a useful filesystem on its own; the filesystem's space
-comes from the sample bank. With 64 KiB each, 128 KiB of the 456 KiB sample
-bank goes (about 5.5 of its 19.5 seconds).
-
-`fm1.Flash()` is the block device, for remounting or `os.VfsLfs2.mkfs`.
+- `open()`, `os`, imports from it, and `boot.py` then `main.py` at start-up
+  (`main.py` only in the normal REPL, not when mpremote is connected).
+- The first boot formats it (`MPY: making the filesystem`). So does any boot
+  where it doesn't mount.
+- The partition ends at the same flash address whatever `FM1_SAMPLE_GIVE`
+  is, so the filesystem stays where it is when the code grows. Changing
+  `FM1_FS_BYTES` moves it, and it is formatted again.
+- `fm1.Flash()` is its block device.
+- Close files (`with open(...)`) before relying on their contents: littlefs
+  commits data when a file is closed.
 
 ## Python API
 
@@ -101,6 +99,7 @@ synth.step(0, 0, 36, 100) # track, step, note, velocity
 synth.length(0, 32); synth.arp(1, True); synth.mute(3); synth.factory(0)
 synth.view()              # (type, program, volume, playing, play_step, muted, solo,
                           #  length, tempo, step_note, step_velocity)
+synth.save(slot); synth.load(slot)   # the stock firmware's project slots
 fm1.panel(False)          # take keys/buttons/encoders from the C panel
 fm1.controls()            # (keys, buttons, encoder deltas, knob, battery)
 fm1.panel_draw(False)     # take the LCD
@@ -108,156 +107,84 @@ fm1.fill(0, 0, 240, 240, 0); fm1.text(10, 10, "HELLO", 0xffff, 0, 3); fm1.blit(x
 fm1.led(14, 1); fm1.midi_send(b"\x90\x3c\x64", fm1.USB); fm1.ble(); fm1.stats()
 ```
 
-`synth.save(slot)` writes the same user flash slots as the stock firmware does.
-
 ## Building
 
-You need Docker. The JieLi toolchain is Linux x86-64, so it runs under amd64
-emulation on Apple Silicon.
+You need Docker. JieLi's toolchain is Linux x86-64; on Apple silicon it runs
+under amd64 emulation. From the repository root:
 
 ```bash
-mkdir -p ~/.jieli && curl -fL https://pkgman.jieliapp.com/s/linux-toolchain | tar -xJ -C ~/.jieli   # once
+git submodule update --init                     # micropython, fm1_open, m-bootloader, fm1-emu
+mkdir -p ~/.jieli && curl -fL https://pkgman.jieliapp.com/s/linux-toolchain | tar -xJ -C ~/.jieli
 ln -sfn "$(ls -d ~/.jieli/jieli-linux-toolchains-* | tail -1)" ~/.jieli/toolchain
-docker build --platform linux/amd64 -t fm1-build -f ../../tools/Dockerfile ../../tools
-git clone https://github.com/micropython/micropython ../../micropython
-git clone https://github.com/m-vave/fm1_open ../../ref/fm1_open
-../../tools/dock make            # -> build-FM1/firmware.elf, size report, vendor checks
-../../tools/dock make package    # -> build-FM1/firmware.fwsc
-../../tools/dock make FM1_REPL=1 FM1_SAMPLE_GIVE=65536 BUILD=build-FM1-repl64 package
-../../tools/dock make FM1_REPL=1 FM1_SAMPLE_GIVE=65536 FM1_FS_BYTES=65536 BUILD=build-FM1-fs package
+docker build --platform linux/amd64 -t fm1-build -f tools/Dockerfile tools
+cd ports/fm1
+../../tools/dock make package                   # -> build-FM1/firmware.fwsc (the default build)
+../../tools/dock make FM1_REPL=0 BUILD=build-FM1-bytecode package
 ```
 
-`tools/fm1_package.py` is a port of M-VAVE's `sdk/Package.cs`.
-`../../tools/verify_package.sh ELF OUTDIR` runs the original C# in a .NET
-container and checks that both produce identical bytes. Set `FM1_USER_BYTES`
-when checking a build that uses `FM1_SAMPLE_GIVE`.
+Each build prints its size and runs M-VAVE's post-link checks
+(`tools/fm1_check.py`, a port of `Build.ps1`'s). `tools/fm1_package.py` is a
+port of M-VAVE's `sdk/Package.cs`; `../../tools/verify_package.sh ELF OUTDIR`
+runs the original C# in a .NET container and checks the two give identical
+bytes (set `FM1_USER_BYTES=$((536576 - FM1_SAMPLE_GIVE))` for non-default
+layouts).
 
-## Host tool
+Built against MicroPython `67af131` (master `cbe3d6a` plus the mpremote hook,
+on HowManyOliversAreThere/micropython `mpremote-url-handlers`), FM1 Open V14
+and JieLi's Linux toolchain `20260730.1` (clang 4.0.1, as M-VAVE's Windows
+toolchain 2.5.3).
 
-`mpremote` reaches the REPL build directly through
-[`tools/mpremote-midi`](../../tools/mpremote-midi), a pyserial URL handler for
-`midi://<port name>`. mpremote loads it through the
-`mpremote.serial_url_handlers` entry point, a small change carried on the
-micropython fork's `mpremote-url-handlers` branch for now, meant to go
-upstream. `tools/fm1.py` is still the way to run scripts on the bytecode
-loader build, which has no raw REPL for mpremote.
+## Checks before flashing
 
-```bash
-python3 -m venv ../../.venv && ../../.venv/bin/pip install mido python-rtmidi pyserial
-make -C ../../micropython/mpy-cross
-../../.venv/bin/python ../../tools/fm1.py ports              # find the FM-1's MIDI port
-../../.venv/bin/python ../../tools/fm1.py repl               # REPL in this terminal (Ctrl-] quits)
-../../.venv/bin/pip install -e ../../micropython/tools/mpremote -e ../../tools/mpremote-midi
-../../.venv/bin/mpremote connect midi://FM1 repl          # REPL build: mpremote straight over MIDI
-../../.venv/bin/mpremote connect midi://FM1 cp app.py :main.py   # with a filesystem
-../../.venv/bin/python ../../tools/fm1.py run script.py      # bytecode-loader build: compile + run
-```
-
-`../../tools/test/sim_device.py` simulates the device on virtual MIDI ports,
-for testing the tool without hardware (`--port "FM1 SIM"`).
-
-`../../stock/` rebuilds the official firmware with the same toolchain, as a
-baseline (`make`, or `make NOSCREEN=1`).
-
-This was built against MicroPython `67af131` (master `cbe3d6a` plus the mpremote
-change below, on HowManyOliversAreThere/micropython `mpremote-url-handlers`) and FM1 Open V14
-with JieLi's Linux toolchain `20260730.1`. M-VAVE pins Windows toolchain 2.5.3;
-both are clang 4.0.1, and the stock app built here matches M-VAVE's checks.
-
-## Checking a package before flashing
+**m-bootloader's start-up checks** (`tools/mboot_check`): extracts
+`flash.bin` with m-bootloader's own package code and runs its own checks,
+unmodified (`ref/m-bootloader/rust/src/formats.rs`): flash header, chip key,
+app directory and entry point, the CRC of every app file, and MIDI mode's
+size limits. If these fail, m-bootloader would refuse to start the firmware.
+All builds pass, with chip key `980f`, the same as a real unit's in
+m-bootloader's tests.
 
 ```bash
 ../../tools/mboot_check/run.sh build-FM1/firmware.fwsc
 ```
 
-This extracts `flash.bin` from the package with m-bootloader's own package
-code (`ref/m-bootloader/tools/fwsc.py`). It then runs m-bootloader's own
-start-up checks (`rust/src/formats.rs`, unmodified, built in the `rust:1-slim`
-container) on it:
-
-- the flash header and `isd_config.ini`
-- the chip key
-- the app directory and entry point
-- the CRC of every app file
-- the size limits that MIDI mode applies
-
-If these fail, m-bootloader would refuse to start the firmware. Results:
-
-- The stock build, the default build and `FM1_REPL=1 FM1_SAMPLE_GIVE=65536` all
-  pass, with chip key `980f`, the same as m-bootloader's tests use for a real
-  unit.
-- Copies with one flipped bit report `bad CRC`.
-- Copies with an erased sector report `incomplete`.
-
-These checks can't tell whether the firmware will *run*. Nothing emulates the
-FM-1. The web player at play.thefirmwarehub.com emulates a different device,
-the upcoming VIBE FM Mk1. Its "load your own .wasm" takes firmware written
-against the VIBE SDK (`vibe_wasm_*` exports), not FM-1 machine code, and the
-FM-1 only appears there as a controller (VIBE FM Link). The hub's converter
-(thefirmwarehub.com/convert) does turn FM-1 firmwares into such a `.wasm`, but
-by compiling their C source against an imitated FM-1. It can't take this port:
-most of it is M-VAVE's closed `libfm1_engine.a`, which is pi32v2 machine code
-with no source to compile (the hub itself lists FM1 Open as "sound engine
-closed source"), and `ctx.S` is pi32v2 assembly.
-
-## Testing in the emulator
-
-[fm1-emu](https://github.com/joakimeriksson/fm1-emu) (`ref/fm1-emu`) emulates
-the FM-1's CPU and hardware and runs `.fwsc` packages, M-VAVE's stock firmware
-included. `tools/emu_test.py` boots a package in it (Docker, image built from
-`tools/emu/Dockerfile`) and talks to it over the emulated USB cable:
+**The emulator** (`tools/emu_test.py`): boots a package in
+[fm1-emu](https://github.com/joakimeriksson/fm1-emu), which emulates the
+FM-1's CPU and hardware, and drives it over the emulated USB cable.
 
 ```bash
 docker build -t fm1-emu -f ../../tools/emu/Dockerfile ../../tools/emu   # once
-../../tools/emu_test.py build-FM1-repl64/firmware.fwsc   # REPL: banner, 1+1, modules,
-                                                        # exceptions, gc, Ctrl-C out of a busy loop
-../../tools/emu_test.py build-FM1/firmware.fwsc          # bytecode loader: a script from mpy-cross
-../../tools/emu_test.py --fs build-FM1-fs/firmware.fwsc   # also: format, files, imports, main.py,
-                                                        # soft reset, raw REPL and raw paste
-../../tools/emu_test.py --stock ../../stock/build/verify/csharp.fwsc   # the control: boots and draws
+../../tools/emu_test.py --fs build-FM1/firmware.fwsc        # default build
+../../tools/emu_test.py build-FM1-bytecode/firmware.fwsc     # bytecode loader
+../../tools/emu_test.py --stock ../../stock/build/verify/csharp.fwsc   # control: stock boots
 ```
 
-All of these pass. A key press also plays the DX7 voice in both builds, and the
-status screen draws. The emulator found one real difference from the stock
-firmware: M-VAVE's libc `longjmp` ends with a special-register pop that stock
-code never reaches, but MicroPython uses on every exception. The port now uses
-its own `setjmp`/`longjmp` (`ctx.S`), saving only r4-r15, `rets` and `sp`.
+It checks the banner, arithmetic, the modules, exceptions, `gc`, Ctrl-C out
+of a busy loop (which only works if the 4 ms time slices do), formatting the
+filesystem, files, imports, `main.py` across a soft reset, and mpremote's
+raw REPL and raw-paste handshakes. All pass. The emulator is strong
+evidence, not proof: its hardware models are reverse-engineered, and by
+default it is more forgiving than a real unit.
 
-A pass in the emulator is strong evidence, not proof: its peripheral models
-are reverse-engineered, and by default it is more forgiving than a real unit
-(`FM1_STRICT=1` is closer).
+## Host tools
 
-## Installing (not done yet)
+- **mpremote** (REPL build): `pip install -e micropython/tools/mpremote -e
+  tools/mpremote-midi`, then `mpremote connect "midi://FM1" ...`.
+- **`tools/fm1.py`** (bytecode-loader build only): `fm1.py run script.py`
+  compiles with mpy-cross (`make -C micropython/mpy-cross`) and sends the
+  bytecode. `tools/test/sim_device.py` simulates that loader for testing.
+- **`stock/`**: `make` rebuilds M-VAVE's stock firmware with the same
+  toolchain, as a size and behaviour baseline (`make NOSCREEN=1` without its UI).
 
-Follow the community guidance in [fm1-custom-fw-hub](https://github.com/fabiomorena/fm1-custom-fw-hub)
-and m-bootloader's README. Don't erase flash or write addresses by hand.
+## Still unknown
 
-1. **Back up the whole flash with M-Flasher, twice, and compare the two backups.**
-2. **Install [m-bootloader](https://github.com/jvitkauskas/m-bootloader) first.**
-   It CRC-checks the firmware before starting it. Damaged firmware opens its
-   recovery menu in MIDI mode instead of being started.
-   - Hold PLAY at power-on to open the menu.
-   - Hold REC at power-on for download mode.
-3. **Install from m-bootloader's MIDI mode**, with a browser installer, keeping
-   its tab in front.
-   - MIDI mode writes only `[0x4000, end of flash.bin)`, so the boot area and
-     key area are never written.
-   - Installing this package with M-UPGRADE from a running firmware instead
-     runs M-VAVE's updater. That writes the whole `flash.bin`, stock bootloader
-     included, which would most likely remove m-bootloader.
-   - Which browser installer accepts a custom `.fwsc` file still has to be
-     confirmed.
-4. **`FM1_SAMPLE_GIVE` builds overwrite the start of the sample area.** The
-   64 KiB build's `flash.bin` ends at `0x7A000`, where the stock one ends at
-   `0x73000`. Back up projects and samples, and expect to restore them.
-5. **If the firmware starts but hangs, m-bootloader can't detect it** (its CRC
-   is fine). Hold PLAY at power-on and reinstall stock from MIDI mode.
+To check on the first hardware run:
 
-An interrupted write is the case m-bootloader can't fix. That needs the
-RP2040 / Unbricker route, so use a good cable, a charged unit, and keep the
-computer from sleeping.
-
-Hardware unknowns to verify on the first run:
-- whether running the control task on our own stack trips any RTOS stack check
-- whether `groove_screen_control` runs often enough for keys to feel immediate
-- SysEx REPL throughput
+- whether running the control task's code on our own stack trips an RTOS
+  stack check
+- whether the control loop runs often enough for the keys to feel immediate
+  while Python is busy
+- how fast the SysEx REPL is in practice
+- whether the 64 KiB filesystem's sectors are clear of anything the SDK
+  writes during a firmware update (the stock updater's staging area is at
+  `0xE3000`–`0xE7FFF`; the filesystem is at `0xEF000`–`0xFEFFF`)

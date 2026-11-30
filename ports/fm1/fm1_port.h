@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// ---- Control-task bridge ----------------------------------------------------
+// ---- Control-task calls (fm1_stdio.c) -------------------------------------
 // Almost every SDK/instrument call is "control task only". MicroPython runs as
 // a coroutine inside the control task (main.c), so fm1_ctl_call just calls fn.
 typedef void (*fm1_ctl_fn_t)(void *arg);

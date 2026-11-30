@@ -1,59 +1,25 @@
 #!/usr/bin/env python3
-"""Host tool for MicroPython on the M-VAVE FM-1, over MIDI SysEx.
+"""Run scripts on the FM-1's bytecode-loader build (FM1_REPL=0), over MIDI.
 
-The FM-1 port carries its REPL byte stream in SysEx frames
-    F0 7D 'M' 'P' <payload> F7
-where payload bytes < 0x7E are literal, 0x7E x encodes 0x80|x and 0x7F x
-encodes x (for 0x7E/0x7F). See ports/fm1/fm1_bridge.c.
+That build has no compiler or REPL: this compiles a script with mpy-cross on
+the computer and sends the bytecode. For the REPL build use mpremote with
+tools/mpremote-midi (`mpremote connect midi://FM1 ...`) instead.
 
     fm1.py ports                 list MIDI ports
-    fm1.py repl                  interactive REPL in this terminal (Ctrl-] quits)
-    fm1.py bridge                expose the REPL as a pseudo-serial port, so
-                                 `mpremote connect <path>` works (repl, exec,
-                                 run, raw-paste)
-    fm1.py run script.py         bytecode-loader firmware (FM1_REPL=0): compile
-                                 with mpy-cross, send, print output
+    fm1.py run script.py         compile, send, print the output
     fm1.py exec "code"           same, for a snippet
 
 Options: --port NAME (substring of the MIDI port name, default "FM"),
          --mpy-cross PATH (default micropython/mpy-cross/build/mpy-cross).
 Needs: pip install mido python-rtmidi
 """
-import argparse, os, queue, select, subprocess, sys, tempfile, threading, time
+import argparse, os, queue, subprocess, sys, tempfile, time
 
-HEADER = (0x7d, ord('M'), ord('P'))
-MAX_FRAME = 128            # device side limit for one SysEx message
-LOADER_WINDOW = 256        # bytes per flow-control grant (\x01) in the loader
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'mpremote-midi'))
+from mpremote_midi import encode, decode  # noqa: E402  (the port's SysEx framing)
 
-
-def encode(data):
-    """Split bytes into SysEx payloads (mido data, without F0/F7)."""
-    frames, cur = [], list(HEADER)
-    for b in data:
-        enc = [b] if b < 0x7e else [0x7e if b >= 0x80 else 0x7f, b & 0x7f]
-        if len(cur) + len(enc) + 2 > MAX_FRAME:
-            frames.append(cur)
-            cur = list(HEADER)
-        cur += enc
-    if len(cur) > len(HEADER):
-        frames.append(cur)
-    return frames
-
-
-def decode(data):
-    """SysEx data (without F0/F7) -> bytes, or None if not a REPL frame."""
-    if tuple(data[:3]) != HEADER:
-        return None
-    out, i = bytearray(), 3
-    while i < len(data):
-        c = data[i]
-        if c in (0x7e, 0x7f) and i + 1 < len(data):
-            i += 1
-            c = data[i] | (0x80 if c == 0x7e else 0)
-        out.append(c)
-        i += 1
-    return bytes(out)
+LOADER_WINDOW = 256        # bytes per flow-control grant (\x01) in the loader
 
 
 class Link:
@@ -98,67 +64,6 @@ def cmd_ports(args):
     import mido
     print('inputs: ', mido.get_input_names())
     print('outputs:', mido.get_output_names())
-
-
-def cmd_repl(args):
-    import termios, tty
-    link = Link(args.port)
-    fd = sys.stdin.fileno()
-    old = termios.tcgetattr(fd)
-    print('Connected; Ctrl-] to quit.\r')
-    try:
-        tty.setraw(fd)
-        link.write(b'\r')
-        while True:
-            while True:
-                data = link.read(timeout=0)
-                if not data:
-                    break
-                os.write(sys.stdout.fileno(), data)
-            r, _, _ = select.select([fd], [], [], 0.01)
-            if r:
-                key = os.read(fd, 256)
-                if b'\x1d' in key:
-                    break
-                link.write(key.replace(b'\n', b'\r'))
-    finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, old)
-        link.close()
-        print()
-
-
-def cmd_bridge(args):
-    """Pseudo-terminal <-> SysEx, so serial tools (mpremote) can drive the REPL."""
-    import tty
-    link = Link(args.port)
-    master, slave = os.openpty()
-    tty.setraw(slave)
-    path = os.ttyname(slave)
-    print('FM-1 REPL bridged to %s' % path, flush=True)
-    print('  mpremote connect %s repl' % path)
-    print('Ctrl-C here to stop.', flush=True)
-
-    def pump_out():
-        while True:
-            data = link.read()
-            if data:
-                os.write(master, data)
-
-    threading.Thread(target=pump_out, daemon=True).start()
-    try:
-        while True:
-            r, _, _ = select.select([master], [], [], 0.1)
-            if r:
-                try:
-                    data = os.read(master, 1024)
-                except OSError:
-                    continue
-                if data:
-                    link.write(data)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        link.close()
 
 
 def compile_mpy(args, path):
@@ -226,8 +131,6 @@ def main():
     p.add_argument('--timeout', type=float, default=30, help='seconds to wait for script output')
     sub = p.add_subparsers(dest='cmd', required=True)
     sub.add_parser('ports').set_defaults(fn=cmd_ports)
-    sub.add_parser('repl').set_defaults(fn=cmd_repl)
-    sub.add_parser('bridge').set_defaults(fn=cmd_bridge)
     s = sub.add_parser('run')
     s.add_argument('script')
     s.set_defaults(fn=cmd_run)

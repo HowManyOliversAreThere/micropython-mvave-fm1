@@ -68,7 +68,7 @@ CFLAGS += -DMICROPY_ENABLE_COMPILER=$(FM1_REPL) -DFM1_FS_BYTES=$(FM1_FS_BYTES)
 
 SRC_C = \
 	main.c \
-	fm1_bridge.c \
+	fm1_stdio.c \
 	fm1_flash.c \
 	panel.c \
 	text.c \

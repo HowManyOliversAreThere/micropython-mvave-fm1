@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Simulated FM-1 for testing tools/fm1.py without hardware.
+"""Simulated bytecode loader, for testing tools/fm1.py without hardware.
 
-Opens virtual CoreMIDI ports named "FM1 SIM" and speaks the port's SysEx REPL
-framing. Two modes, chosen by the first byte the host sends:
-  'L' <u32> <mpy>  bytecode loader: grants 0x01 per 256 bytes (and drops
-                   anything sent beyond the window, like the real 512-byte
-                   ring would), checks the payload is a MicroPython .mpy,
-                   replies "loaded N bytes" + EOT.
-  anything else    echo (for repl/bridge tests), upper-cased.
+Opens virtual MIDI ports named "FM1 SIM" and answers the loader protocol in
+the port's SysEx framing: 'L' <u32 length> <mpy>, granting 0x01 per 256
+bytes (and reporting anything sent beyond the window, which the real
+512-byte ring would drop), then "loaded N bytes" and EOT.
+
+    python tools/test/sim_device.py &
+    python tools/fm1.py --port "FM1 SIM" run tools/test/pattern.py
 """
 import sys, time, mido
-sys.path.insert(0, __file__.rsplit('/', 2)[0])
-from fm1 import encode, decode
+sys.path.insert(0, __file__.rsplit('/', 3)[0] + '/tools/mpremote-midi')
+from mpremote_midi import encode, decode
 
 inp = mido.open_input('FM1 SIM', virtual=True)
 out = mido.open_output('FM1 SIM', virtual=True)
@@ -39,7 +39,6 @@ def on(msg):
                 st['need'] = int.from_bytes(st['buf'][1:5], 'little')
                 st['buf'], st['got'], st['granted'] = st['buf'][5:], b'', 256
             else:
-                send(st['buf'].upper())
                 st['buf'] = b''
                 return
         take = st['buf'][:st['granted'] - len(st['got'])]
