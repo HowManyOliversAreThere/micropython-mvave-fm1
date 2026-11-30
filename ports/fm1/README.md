@@ -4,8 +4,8 @@ A MicroPython port for the FM-1 (JieLi AC791N / WL82, pi32v2 CPU, 1 MiB flash),
 built on M-VAVE's official [FM1 Open](https://github.com/m-vave/fm1_open) SDK.
 
 **Status:** the firmware builds, fits the flash, passes M-VAVE's own post-link
-image checks and m-bootloader's start-up checks, and is packaged. **It has not
-been run on hardware yet.**
+image checks and m-bootloader's start-up checks, is packaged, and boots and
+runs its REPL in the fm1-emu emulator. **It has not been run on hardware yet.**
 
 ## How it fits together
 
@@ -166,6 +166,31 @@ by compiling their C source against an imitated FM-1. It can't take this port:
 most of it is M-VAVE's closed `libfm1_engine.a`, which is pi32v2 machine code
 with no source to compile (the hub itself lists FM1 Open as "sound engine
 closed source"), and `ctx.S` is pi32v2 assembly.
+
+## Testing in the emulator
+
+[fm1-emu](https://github.com/joakimeriksson/fm1-emu) (`ref/fm1-emu`) emulates
+the FM-1's CPU and hardware and runs `.fwsc` packages, M-VAVE's stock firmware
+included. `tools/emu_test.py` boots a package in it (Docker, image built from
+`tools/emu/Dockerfile`) and talks to it over the emulated USB cable:
+
+```bash
+docker build -t fm1-emu -f ../../tools/emu/Dockerfile ../../tools/emu   # once
+../../tools/emu_test.py build-FM1-repl64/firmware.fwsc   # REPL: banner, 1+1, modules,
+                                                        # exceptions, gc, Ctrl-C out of a busy loop
+../../tools/emu_test.py build-FM1/firmware.fwsc          # bytecode loader: a script from mpy-cross
+../../tools/emu_test.py --stock ../../stock/build/verify/csharp.fwsc   # the control: boots and draws
+```
+
+All three pass. A key press also plays the DX7 voice in both builds, and the
+status screen draws. The emulator found one real difference from the stock
+firmware: M-VAVE's libc `longjmp` ends with a special-register pop that stock
+code never reaches, but MicroPython uses on every exception. The port now uses
+its own `setjmp`/`longjmp` (`ctx.S`), saving only r4-r15, `rets` and `sp`.
+
+A pass in the emulator is strong evidence, not proof: its peripheral models
+are reverse-engineered, and by default it is more forgiving than a real unit
+(`FM1_STRICT=1` is closer).
 
 ## Installing (not done yet)
 
