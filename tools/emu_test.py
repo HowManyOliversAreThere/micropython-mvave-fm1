@@ -38,6 +38,9 @@ REPL = [
     (5100, b'\r', None),
     (7000, b'\x03', 'KeyboardInterrupt'),
     (7500, b'fm1.millis() > 7000\r', 'True'),
+    # Sleep while recursive frames are live, then unwind using their locals.
+    (7700, b"import time; exec('def f(n):\\n if n: return f(n-1)+n\\n"
+           b" time.sleep_ms(30)\\n return 0'); f(5)\r", '15\r\n>>> '),
 ]
 
 # A REPL build with a filesystem (FM1_FS_BYTES): made on first boot, files,

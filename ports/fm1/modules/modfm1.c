@@ -17,10 +17,6 @@
 #include "instrument.h"
 #include "fm1_port.h"
 
-#ifndef FM1_STATUS_SCREEN
-#define FM1_STATUS_SCREEN (1)
-#endif
-
 enum {
     // fm1
     OP_FILL, OP_TEXT, OP_BLIT, OP_CONTROLS, OP_LED, OP_MIDI_SEND, OP_STATS, OP_BLE,

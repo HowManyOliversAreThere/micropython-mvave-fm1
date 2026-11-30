@@ -20,9 +20,10 @@ this port                          replaces the stock UI (app/screen.c):
 ```
 
 The SDK exports only its `fm1_*` and `groove_*` functions; its RTOS is
-private, so MicroPython can't have a task of its own. It runs on its own
-8 KiB stack and switches with the SDK's control task (`fm1_ctx_switch` in
-`ctx.S`), yielding:
+private, so MicroPython can't have a task of its own. It runs on the SDK's
+guarded control-task stack and saves the VM's live bytes to an 8 KiB SRAM
+buffer on each yield. Before resuming, it restores the bytes to the same
+addresses. No guard register is changed. It yields:
 
 - while it waits for input or sleeps
 - when its output buffer is full
@@ -178,10 +179,8 @@ default it is more forgiving than a real unit.
 
 ## Still unknown
 
-To check on the first hardware run:
+Remaining hardware checks:
 
-- whether running the control task's code on our own stack trips an RTOS
-  stack check
 - whether the control loop runs often enough for the keys to feel immediate
   while Python is busy
 - how fast the SysEx REPL is in practice

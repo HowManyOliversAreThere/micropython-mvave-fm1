@@ -12,10 +12,10 @@
 
 ## Things to know
 
-- **It has never run on a real FM-1.** It builds, passes M-VAVE's image
-  checks and m-bootloader's start-up checks, and passes every test in the
-  [fm1-emu](https://github.com/joakimeriksson/fm1-emu) emulator. The first
-  hardware test is next.
+- **Tested on a real FM-1:** the guarded-stack build boots, the keys play,
+  and the USB MIDI REPL can evaluate Python and play notes. The earlier
+  alternate-stack build reset because it ran outside the SDK task's hardware
+  stack bounds.
 - **Installing it moves your projects, samples, DX7 library and tuning in
   flash.** Back up the whole flash first; going back to stock means restoring
   that backup.
@@ -33,7 +33,7 @@
 | Decision | Why |
 |---|---|
 | Build on M-VAVE's FM1 Open SDK and keep its app code | The FM-1 stays a working synth; only the stock UI (`screen.c`) is replaced. |
-| MicroPython runs as a coroutine inside the SDK's control task | The SDK's RTOS is private, so MicroPython can't have its own task. It switches stacks (`ctx.S`) and yields at least every 4 ms. |
+| MicroPython runs as a coroutine inside the SDK's control task | The SDK's RTOS is private. The VM runs within the task's hardware stack bounds, saves its live frames on yield, and yields after at most 4 ms of bytecode. |
 | Give 64 KiB of sample storage to code | The REPL and compiler don't fit in M-VAVE's layout (26 KB over). |
 | A 64 KiB littlefs filesystem at the end of the user partition | MicroPython users expect one. Its flash address doesn't move if the code grows. |
 | The REPL over MIDI SysEx (`F0 7D 'M' 'P' … F7`) | The only host channel the SDK exposes. |
@@ -68,27 +68,35 @@ firmware package `firmware.fwsc` (from whoever built it, or build it: see
 5. **Connect from the computer:**
 
    ```bash
-   python3 -m venv .venv
-   .venv/bin/pip install -e micropython/tools/mpremote -e tools/mpremote-midi
-   .venv/bin/mpremote connect list               # serial ports only; MIDI isn't listed
-   .venv/bin/python -c "import mido; print(mido.get_input_names())"   # find the FM-1's MIDI name
-   .venv/bin/mpremote connect "midi://FM1" repl  # use part of that name
+   uv venv --python 3.12 .venv
+   source .venv/bin/activate
+   SETUPTOOLS_SCM_PRETEND_VERSION=0.0.0+fm1 uv pip install \
+     -e ./micropython/tools/mpremote -e ./tools/mpremote-midi
+   python -c "import mido; print(mido.get_input_names()); print(mido.get_output_names())"
+   mpremote connect "midi://FM1" repl
    ```
+
+   Use a substring common to the FM-1's MIDI input and output names
+   (for example, `midi://USB-Midi`). The version override avoids a Hatch
+   build error on older MicroPython tags; it does not replace the local fork.
+   If WSL lacks `/dev/snd/seq`, use native Windows Python and `uv` in
+   PowerShell: activate with `.\.venv\Scripts\Activate.ps1` and set
+   `$env:SETUPTOOLS_SCM_PRETEND_VERSION = "0.0.0+fm1"` before `uv pip install`.
 
    The first boot prints `MPY: making the filesystem (64 KiB)`. If you
    connect after that, press Enter to get `>>>`.
 6. **Try it:**
 
    ```python
-   >>> import synth, fm1, os
-   >>> synth.note(60); synth.note(60, 0)       # a note on the current track
+   >>> import synth, fm1, os, time
+   >>> synth.note(60); time.sleep_ms(500); synth.note(60, 0)  # hold for half a second
    >>> synth.play(); synth.stop()
    >>> os.listdir()
    ```
 
    ```bash
-   .venv/bin/mpremote connect "midi://FM1" cp somefile.py :
-   .venv/bin/mpremote connect "midi://FM1" exec "print(sum(range(100)))"
+   mpremote connect "midi://FM1" cp somefile.py :
+   mpremote connect "midi://FM1" exec "print(sum(range(100)))"
    ```
 
 7. **Report back** (see [What to report](#what-to-report)).

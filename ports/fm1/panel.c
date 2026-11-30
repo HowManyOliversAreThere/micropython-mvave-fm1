@@ -57,10 +57,6 @@ static void select_track(int delta) {
     }
 }
 
-#ifndef FM1_STATUS_SCREEN
-#define FM1_STATUS_SCREEN (1)
-#endif
-
 static void draw_status(void) {
     #if FM1_STATUS_SCREEN
     static const char *const sources[GROOVE_SOURCES] = {"DX7", "303", "808", "PSG", "PLUCK", "SAMPLE"};

@@ -10,8 +10,8 @@
 #define MICROPY_GC_HEAP_SIZE  (64 * 1024)
 
 // MicroPython runs as a coroutine inside the SDK control task (the SDK keeps
-// its RTOS API private). Its stack, in 32-bit words, also lives in .bss.
-#define FM1_MP_STACK_WORDS      (2048)
+// its RTOS API private). Its suspended stack snapshot lives in .bss.
+#define FM1_MP_STACK_SNAPSHOT_WORDS (2048)
 // Longest stretch of bytecode before handing the control task back to the
 // instrument (MIDI routing, storage, transfers), in milliseconds.
 #define FM1_MP_SLICE_MS         (4)

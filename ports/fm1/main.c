@@ -3,8 +3,8 @@
 // The SDK engine library (sdk/lib/libfm1_engine.a) owns boot, the RTOS, audio,
 // USB, Bluetooth and MIDI, and calls back into the application through the
 // groove_* hooks. Its RTOS API is private, so MicroPython cannot have a task
-// of its own. Instead it runs as a coroutine on its own stack inside the
-// control task, switched with fm1_ctx_start/fm1_ctx_switch (ctx.S):
+// of its own. It runs as a coroutine on the control task's guarded stack
+// (ctx.S). When it yields, its live frames are saved to SRAM.
 //
 //   groove_screen_init()     control task, once: C panel setup.
 //   groove_screen_control()  control task, every pass: C panel, then resume
@@ -46,12 +46,31 @@ void fm1_ctx_start(uint32_t *save_sp, uint32_t new_sp, void (*entry)(void));
 void fm1_ctx_switch(uint32_t *save_sp, uint32_t resume_sp);
 
 static uint8_t gc_heap[MICROPY_GC_HEAP_SIZE] __attribute__((aligned(8)));
-static uint32_t mp_stack[FM1_MP_STACK_WORDS] __attribute__((aligned(8)));
+static uint32_t python_stack_snapshot[FM1_MP_STACK_SNAPSHOT_WORDS] __attribute__((aligned(8)));
 static uint32_t control_sp, python_sp;
+static uint32_t python_stack_top, python_stack_limit;
 static uint32_t slice_start;
 static uint8_t started, busy;
 
 void fm1_stock_sysex(const uint8_t *m, size_t n);
+
+// WL82 per-core user stack guard (felucca-bsp chip/fm1_guard.h). The SDK
+// sets the bounds for the running task; the port only reads them.
+enum { EMU_USP_HIGH = 0x01eef0e0u, EMU_CORE_STRIDE = 0x200u };
+static const volatile uint32_t *user_stack_bounds(void) {
+    uint32_t core;
+    __asm__ volatile ("%0 = cnum" : "=r"(core));
+    return (const volatile uint32_t *)(EMU_USP_HIGH + EMU_CORE_STRIDE * core);
+}
+
+// Leave room below the control SP for memcpy and scheduler context saves.
+// Reserve extra space at startup in case a later callback enters deeper.
+enum {
+    STACK_SWITCH_GAP = 256,
+    STACK_START_GAP = 512,
+    PYTHON_C_HEADROOM = 1536,
+    PYTHON_MIN_STACK = 4096,
+};
 
 // ---- Coroutine plumbing ---------------------------------------------------------
 
@@ -134,9 +153,8 @@ static int bytecode_repl(void) {
 #endif
 
 static void python_main(void) {
-    mp_stack_set_top(&mp_stack[FM1_MP_STACK_WORDS]);
-    // Leave headroom for C callees (SDK calls run on this stack too).
-    mp_stack_set_limit(sizeof(mp_stack) - 1536);
+    mp_stack_set_top((void *)python_stack_top);
+    mp_stack_set_limit(python_stack_limit);
 
     for (;;) {
         gc_init(gc_heap, gc_heap + sizeof(gc_heap));
@@ -180,13 +198,35 @@ void groove_screen_init(void) {
 
 void groove_screen_control(void) {
     fm1_panel_poll();
+    uint32_t sp;
+    __asm__ volatile ("%0 = sp" : "=r"(sp));
     slice_start = fm1_millis();
     if (!started) {
         started = 1;
-        fm1_ctx_start(&control_sp, (uint32_t)&mp_stack[FM1_MP_STACK_WORDS], python_main);
+        const volatile uint32_t *bounds = user_stack_bounds();
+        uint32_t hi = bounds[0], lo = bounds[1];
+        if (sp > hi || sp < lo || sp - lo < STACK_START_GAP + PYTHON_MIN_STACK) {
+            #if FM1_STATUS_SCREEN
+            static const char msg[] = "MPY STACK UNAVAILABLE";
+            fm1_text(12, 216, msg, sizeof(msg) - 1, 0xffff, 0, 1);
+            #endif
+            return;
+        }
+        uint32_t top = (sp - STACK_START_GAP) & ~7u;
+        uint32_t max_top = (lo + sizeof(python_stack_snapshot)) & ~7u;
+        python_stack_top = top < max_top ? top : max_top;
+        python_stack_limit = python_stack_top - lo - PYTHON_C_HEADROOM;
+        fm1_ctx_start(&control_sp, python_stack_top, python_main);
     } else {
+        if (!python_stack_top || sp < python_stack_top + STACK_SWITCH_GAP) {
+            return;
+        }
+        memcpy((void *)python_sp, python_stack_snapshot, python_stack_top - python_sp);
         fm1_ctx_switch(&control_sp, python_sp);
     }
+    // The SDK can reuse these addresses after this callback. Restore the
+    // snapshot in place; suspended frames can hold pointers to their locals.
+    memcpy(python_stack_snapshot, (const void *)python_sp, python_stack_top - python_sp);
     fm1_stdout_flush();
     if (busy) {
         fm1_control_request();

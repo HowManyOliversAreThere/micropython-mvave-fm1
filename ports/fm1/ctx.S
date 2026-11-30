@@ -9,6 +9,9 @@
  *       must never return; it leaves only through fm1_ctx_switch).
  *   void fm1_ctx_switch(uint32_t *save_sp, uint32_t resume_sp)
  *       save the current context to *save_sp and resume the one at resume_sp.
+ *
+ * Both saved SPs are in the same SDK task's guarded stack range. main.c
+ * saves the suspended VM's live bytes before the SDK can reuse that range.
  */
     .text
     .global fm1_ctx_start

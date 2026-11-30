@@ -32,6 +32,10 @@ void fm1_stdout_flush(void);                      // control task only
 // Keys play the current track, OCT-/OCT+ shift octave, PLAY starts/stops,
 // SEQ/ARP/encoder 0 select the track, the master pot sets output level.
 // Python can take over keys/buttons/encoders with fm1.panel(False).
+#ifndef FM1_STATUS_SCREEN
+#define FM1_STATUS_SCREEN (1)
+#endif
+
 void fm1_panel_init(void);
 void fm1_panel_poll(void);
 extern volatile uint8_t fm1_panel_enabled;   // C panel handles input
