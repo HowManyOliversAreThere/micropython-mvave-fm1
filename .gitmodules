@@ -1,6 +1,7 @@
 [submodule "micropython"]
 	path = micropython
-	url = https://github.com/micropython/micropython.git
+	url = https://github.com/HowManyOliversAreThere/micropython.git
+	branch = mpremote-url-handlers
 [submodule "ref/fm1_open"]
 	path = ref/fm1_open
 	url = https://github.com/m-vave/fm1_open.git

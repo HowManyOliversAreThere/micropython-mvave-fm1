@@ -2,8 +2,8 @@
 //
 // groove_fm_program() reads the four DX7 library banks in user Flash first
 // and falls back to this bank only for a bank that was never saved. Write the
-// factory voices into the library once (`tools/fm1.py voices --factory`, or
-// the M-VAVE workbench's DX7 library page) and every program plays exactly as
+// factory voices into the library once (the M-VAVE workbench's DX7 library
+// page, before installing a build with this cut) and every program plays as
 // stock. Until then, unsaved banks play the standard DX7 INIT VOICE.
 #include <string.h>
 #include "fm_patch.h"

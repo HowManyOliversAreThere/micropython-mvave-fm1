@@ -112,12 +112,21 @@ when checking a build that uses `FM1_SAMPLE_GIVE`.
 
 ## Host tool
 
+`mpremote` reaches the REPL build directly through
+[`tools/mpremote-midi`](../../tools/mpremote-midi), a pyserial URL handler for
+`midi://<port name>`. mpremote loads it through the
+`mpremote.serial_url_handlers` entry point, a small change carried on the
+micropython fork's `mpremote-url-handlers` branch for now, meant to go
+upstream. `tools/fm1.py` is still the way to run scripts on the bytecode
+loader build, which has no raw REPL for mpremote.
+
 ```bash
 python3 -m venv ../../.venv && ../../.venv/bin/pip install mido python-rtmidi pyserial
 make -C ../../micropython/mpy-cross
 ../../.venv/bin/python ../../tools/fm1.py ports              # find the FM-1's MIDI port
 ../../.venv/bin/python ../../tools/fm1.py repl               # REPL in this terminal (Ctrl-] quits)
-../../.venv/bin/python ../../tools/fm1.py bridge             # pseudo-serial port for mpremote
+../../.venv/bin/pip install -e ../../micropython/tools/mpremote -e ../../tools/mpremote-midi
+../../.venv/bin/mpremote connect midi://FM1 repl          # REPL build: mpremote straight over MIDI
 ../../.venv/bin/python ../../tools/fm1.py run script.py      # bytecode-loader build: compile + run
 ```
 
@@ -127,7 +136,8 @@ for testing the tool without hardware (`--port "FM1 SIM"`).
 `../../stock/` rebuilds the official firmware with the same toolchain, as a
 baseline (`make`, or `make NOSCREEN=1`).
 
-This was built against MicroPython `b962070` (master, 2026-11-25) and FM1 Open V14
+This was built against MicroPython `67af131` (master `cbe3d6a` plus the mpremote
+change below, on HowManyOliversAreThere/micropython `mpremote-url-handlers`) and FM1 Open V14
 with JieLi's Linux toolchain `20260730.1`. M-VAVE pins Windows toolchain 2.5.3;
 both are clang 4.0.1, and the stock app built here matches M-VAVE's checks.
 
