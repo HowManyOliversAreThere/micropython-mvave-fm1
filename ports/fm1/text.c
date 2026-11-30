@@ -1,5 +1,7 @@
-// 5x7 text for the FM-1 screen. Glyph tables are taken from M-VAVE's FM1 Open
-// app/screen.c (GPL-3.0-only WITH GPL-3.0-linking-exception).
+// SPDX-License-Identifier: GPL-3.0-only WITH FM1-SDK-linking-exception
+// 5x7 text for the FM-1 screen. The glyph tables are copied from M-VAVE's FM1
+// Open app/screen.c, so this file keeps its licence (ref/fm1_open/LICENSE.md),
+// not the repository's MIT licence.
 // Control task only: draws straight to the LCD with fm1_screen_blit().
 #include <string.h>
 

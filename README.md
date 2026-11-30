@@ -24,3 +24,15 @@ git clone --recurse-submodules https://github.com/howmanyoliversarethere/micropy
 
 Then follow [ports/fm1/README.md](ports/fm1/README.md). **Read its install
 section before flashing anything.**
+
+## Licence
+
+This repository's own code is [MIT](LICENSE), except
+`ports/fm1/text.c`, whose glyph tables come from M-VAVE's FM1 Open and stay
+GPL-3.0-only with M-VAVE's SDK linking exception.
+
+A **built firmware** (`.fwsc`) links M-VAVE's FM1 Open app units (GPL-3.0-only
+with the linking exception) and the binary FM1 SDK, so it is distributed under
+GPL-3.0 as a whole: ship `ref/fm1_open/LICENSE.md` and `THIRD_PARTY.md` with
+it, and point to this repository at the matching commit as its source. The SDK
+engine may only be redistributed as firmware for M-VAVE FM-1 devices.
